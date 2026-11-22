@@ -441,7 +441,9 @@ impl Verifier {
                     .probe(&email, domain, host, 25, &mut probe_steps, true)
                     .await;
                 // 4xx a policy odmítnutí o schránce nic neříkají: nepočítat jako odpověď (jinak se cachuje „není catch-all")
-                answered += usize::from(outcome.as_ref().is_ok_and(|r| !matches!(r.status.as_str(), "rcpt_temp_reject" | "rcpt_policy_reject")));
+                answered += usize::from(outcome.as_ref().is_ok_and(|r| {
+                    !matches!(r.status.as_str(), "rcpt_temp_reject" | "rcpt_policy_reject")
+                }));
                 match outcome {
                     Ok(r)
                         if is_microsoft(domain, host)

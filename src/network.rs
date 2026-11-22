@@ -105,7 +105,11 @@ impl Network for RealNetwork {
             // „žádné MX" je odpověď (no_mx), timeout/SERVFAIL ne: ten nesmí udělat z platné adresy neplatnou
             let response = self.resolver.mx_lookup(domain).await.map_err(|e| {
                 ProbeError::new(
-                    if e.is_no_records_found() { "no_mx" } else { "dns_resolver_failure" },
+                    if e.is_no_records_found() {
+                        "no_mx"
+                    } else {
+                        "dns_resolver_failure"
+                    },
                     format!("DNS error (MX) for {domain}: {e}"),
                 )
             })?;
@@ -128,7 +132,10 @@ impl Network for RealNetwork {
                 ));
             }
             if records.is_empty() {
-                return Err(ProbeError::new("no_mx",format!("No MX records found for {domain}.")));
+                return Err(ProbeError::new(
+                    "no_mx",
+                    format!("No MX records found for {domain}."),
+                ));
             }
             Ok(records)
         })

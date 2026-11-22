@@ -123,7 +123,9 @@ async fn dns_failures_return_false() {
     assert!(mock.calls.lock().unwrap().is_empty());
     let mock = MockNetwork::new();
     *mock.mx_error.lock().unwrap() = Some(ProbeError::new("no_mx", "No MX records found"));
-    let r = verifier(mock.clone(), json!({})).verify("b@example.com").await;
+    let r = verifier(mock.clone(), json!({}))
+        .verify("b@example.com")
+        .await;
     assert_eq!(r.is_valid, Some(false));
 }
 #[tokio::test]
