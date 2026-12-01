@@ -485,3 +485,44 @@ async fn slow_upload_does_not_lock_status_or_allow_cleanup() {
     drop(client);
     server.abort();
 }
+
+#[tokio::test]
+async fn aborted_upload_does_not_block_next_upload() {
+    use tokio::io::AsyncWriteExt;
+    let (_dir, app, r) = app(None, json!({}));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let served = r.clone();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, served).await.unwrap();
+    });
+    let mut client = tokio::net::TcpStream::connect(address).await.unwrap();
+    client.write_all(b"POST /load_txt HTTP/1.1\r\nHost: localhost\r\nContent-Type: multipart/form-data; boundary=fixture\r\nContent-Length: 1000\r\n\r\n--fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"slow.txt\"\r\n\r\na@example.com").await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if app.job.lock().await.status == "loading_txt" {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    // the browser tab is closed mid-upload
+    drop(client);
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if app.job.lock().await.status != "loading_txt" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("aborted upload must not stay in loading state");
+    assert_eq!(
+        upload(&r, "/load_txt", "new.txt", b"b@example.com").await.0,
+        200
+    );
+    server.abort();
+}
