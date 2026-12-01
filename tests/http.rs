@@ -526,3 +526,58 @@ async fn aborted_upload_does_not_block_next_upload() {
     );
     server.abort();
 }
+
+#[tokio::test]
+async fn cross_site_request_cannot_clean_or_start_without_token() {
+    let (dir, _app, r) = app(None, json!({}));
+    std::fs::write(dir.0.join("results/keep.csv"), b"x").unwrap();
+    let send = |method: &str, path: &str, headers: &[(&str, &str)]| {
+        let mut builder = Request::builder().uri(path).method(method);
+        for (k, v) in headers {
+            builder = builder.header(*k, *v);
+        }
+        r.clone().oneshot(builder.body(Body::empty()).unwrap())
+    };
+    // a form on a foreign web page posting to localhost
+    let cross = [
+        ("Host", "127.0.0.1:5001"),
+        ("Origin", "https://evil.example"),
+        ("Sec-Fetch-Site", "cross-site"),
+    ];
+    assert_eq!(
+        send("POST", "/cleanup", &cross).await.unwrap().status(),
+        403
+    );
+    assert_eq!(
+        send(
+            "POST",
+            "/cleanup",
+            &[("Host", "127.0.0.1:5001"), ("Origin", "null")]
+        )
+        .await
+        .unwrap()
+        .status(),
+        403
+    );
+    assert_eq!(
+        send(
+            "GET",
+            "/start_verification",
+            &[("Sec-Fetch-Site", "cross-site")]
+        )
+        .await
+        .unwrap()
+        .status(),
+        403
+    );
+    assert!(dir.0.join("results/keep.csv").exists());
+    // the app's own page and plain curl keep working
+    let same = [
+        ("Host", "127.0.0.1:5001"),
+        ("Origin", "http://127.0.0.1:5001"),
+        ("Sec-Fetch-Site", "same-origin"),
+    ];
+    assert_eq!(send("GET", "/status", &same).await.unwrap().status(), 200);
+    assert_eq!(send("POST", "/cleanup", &[]).await.unwrap().status(), 200);
+    assert!(!dir.0.join("results/keep.csv").exists());
+}

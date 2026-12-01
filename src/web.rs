@@ -238,6 +238,19 @@ fn constant_time_equal(a: &str, b: &str) -> bool {
     }
     diff == 0
 }
+/// Prohlížeč přidá Sec-Fetch-Site / Origin; curl a vlastní stránka (same-origin) projdou.
+fn from_other_site(request: &Request) -> bool {
+    let headers = request.headers();
+    let header = |name| headers.get(name).and_then(|v| v.to_str().ok());
+    if header("Sec-Fetch-Site").is_some_and(|s| s != "same-origin" && s != "none") {
+        return true;
+    }
+    match (header("Origin"), header("Host")) {
+        (Some(origin), Some(host)) => origin.split_once("://").map(|(_, a)| a) != Some(host),
+        (Some(_), None) => true,
+        _ => false,
+    }
+}
 async fn authorize(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
     if request.uri().path() != "/" && !request.uri().path().starts_with("/static/") {
         if let Some(token) = &app.token {
@@ -259,6 +272,9 @@ async fn authorize(State(app): State<Arc<App>>, request: Request, next: Next) ->
             if !supplied.is_some_and(|s| constant_time_equal(s, token)) {
                 return error(StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
             }
+        } else if from_other_site(&request) {
+            // bez tokenu by cizí web mohl formulářem smazat výsledky (/cleanup) nebo spustit ověřování
+            return error(StatusCode::FORBIDDEN, "Cross-site request refused").into_response();
         }
     }
     next.run(request).await
