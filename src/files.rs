@@ -214,6 +214,14 @@ pub const CSV_COLUMNS: [&str; 10] = [
     "is_catchall_domain",
     "smtp_internal_code",
 ];
+/// Excel a LibreOffice berou buňku začínající těmito znaky jako vzorec (CSV injection).
+fn cell(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{text}").into()
+    } else {
+        text.into()
+    }
+}
 pub fn result_csv(results: &[VerificationResult]) -> Result<Vec<u8>, csv::Error> {
     let mut writer = csv::WriterBuilder::new()
         .terminator(csv::Terminator::CRLF)
@@ -242,10 +250,11 @@ pub fn result_csv(results: &[VerificationResult]) -> Result<Vec<u8>, csv::Error>
         } else {
             r.message.clone()
         };
+        // e-mail i text odpovědi cizího SMTP serveru jsou cizí vstup
         writer.write_record([
-            r.email.as_str(),
+            &*cell(&r.email),
             status,
-            message.as_str(),
+            &*cell(&message),
             "unknown",
             smtp.as_str(),
             r.mx_record.as_deref().unwrap_or(""),
